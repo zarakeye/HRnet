@@ -183,7 +183,7 @@ const useEmployeeStore = create<EmployeesState>()(
         try {
           // Cette fonction devrait être implémentée dans votre API
           // Elle doit retourner le timestamp de la dernière modification
-          const freshLastUpdatesTimestamp = await getLastUpdateTimestamp(token);
+          const freshLastUpdatesTimestamp = await getLastUpdateTimestamp();
 
           console.log('Update check results: ', {
             freshTimestamp: freshLastUpdatesTimestamp,

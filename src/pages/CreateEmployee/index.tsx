@@ -20,7 +20,7 @@ import { isOnlyLetters, isOnlyAlphanumeric, isValidZipCode, isSubmittableFormDat
  */
 function CreateEmployee (): JSX.Element {
   const addEmployee = useEmployeeStore(state => state.addEmployee);
-  const { token, encryptionPassword } = useAuthStore(state => state);
+  const token = useAuthStore(state => state.token);
   const [creationSuccess, setCreationSuccess] = useState<boolean | null>(null);
   const navigate = useNavigate();
   const [states, setStates] = useState<Array<{label: string, value: string}>>([]);
@@ -132,10 +132,6 @@ function CreateEmployee (): JSX.Element {
     setIsSubmitting(true);
     setSubmitError(null);
 
-    console.log('Form submitted', formData);
-    console.log('Token available:', !!token);
-    console.log('Encryption password available:', !!encryptionPassword);
-
     // Validation des champs
     let hasEmptyField = false;
     const newEmptyFields: Array<keyof Omit<Employee, 'id' | 'lastModified'>> = [];
@@ -160,12 +156,11 @@ function CreateEmployee (): JSX.Element {
       return;
     }
 
-    if (!token || !encryptionPassword) {
+    if (!token) {
       setSubmitError('Authentication required. Please log in again.');
       setIsSubmitting(false);
       return;
     }
-    console.log(`isSubmittableFormData(formData): ${isSubmittableFormData(formData)}`);
 
     if (!isSubmittableFormData(formData)) {
       setSubmitError("Please complete all required fields before submitting.");
@@ -189,10 +184,9 @@ function CreateEmployee (): JSX.Element {
 
       setCreationSuccess(true);
       setSubmitError(null);
-    } catch (error) {
+    } catch {
       setCreationSuccess(false);
       setSubmitError("Failed to create employee. Please try again.");
-      console.error("Creation error in handleSubmit:", error);
     } finally {
       setIsSubmitting(false);
     }

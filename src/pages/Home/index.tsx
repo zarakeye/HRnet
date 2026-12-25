@@ -45,7 +45,6 @@ function Home(): JSX.Element {
   useEffect(() => {
     if (isAuthenticated) {
       const intervalId = setInterval(checkForUpdate, 1 * 60 * 1000);
-      console.log(`boucle checkForUpdate => employees: ${employees}`);
 
       return () => {
         clearInterval(intervalId);

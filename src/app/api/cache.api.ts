@@ -1,264 +1,75 @@
 import CryptoJS from 'crypto-js';
-// import { Employee } from '../../common/types';
 
-// src/api/cache.api.ts
-// const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+/**
+ * Cache local chiffré, dans le localStorage du navigateur.
+ *
+ * Les données sont chiffrées en AES-256-CBC avec une clé dérivée du mot de passe de l'application
+ * (PBKDF2, 100 000 itérations, sel aléatoire). Le mot de passe n'est JAMAIS enregistré : il ne vit
+ * qu'en mémoire (useAuthStore). Après un rechargement de la page, le cache reste donc illisible
+ * jusqu'à la prochaine saisie du mot de passe, et l'application recharge depuis l'API.
+ */
 
-// let cacheAvailable = true;
+const KEY_SIZE = 256 / 32; // en mots de 32 bits
+const ITERATIONS = 100000;
 
-// Configuration du chiffrement
-const ENCRYPTION_CONFIG = {
-  keySize: 256 / 32,
-  iterations: 100000
-};
-
-// Fonction pour dériver une clé à partir du mot de passe
-const deriveKeyFromPassword = (password: string, salt: string): CryptoJS.lib.WordArray => {
-  return CryptoJS.PBKDF2(password, salt, ENCRYPTION_CONFIG);
-};
-
-export interface CachedData {
+/** Forme enregistrée dans le localStorage : rien n'y est lisible sans le mot de passe. */
+interface StoredCache {
   encrypted: string;
+  salt: string;
   iv: string;
   expires: number;
 }
 
-export const checkCacheAvailability = /*async*/ (/*token: string*/): boolean /* Promise<boolean>*/ => {
+const deriveKey = (password: string, salt: CryptoJS.lib.WordArray) =>
+  CryptoJS.PBKDF2(password, salt, { keySize: KEY_SIZE, iterations: ITERATIONS });
+
+const storageAvailable = (): boolean =>
+  typeof window !== 'undefined' && window.localStorage !== undefined;
+
+/**
+ * Lit et déchiffre une entrée du cache. Renvoie null si elle est absente, expirée, ou si le
+ * déchiffrement échoue (mauvais mot de passe, ancien format) : l'entrée est alors supprimée.
+ */
+export const getCachedData = <T>(key: string, password: string): T | null => {
+  if (!storageAvailable()) return null;
+  const raw = localStorage.getItem(key);
+  if (!raw) return null;
+
   try {
-    // const response = await fetch(`${API_BASE_URL}/api/cache/health`, {
-    //   method: 'GET',
-    //   headers: {
-    //     'Authorization': `Bearer ${token}`,
-    //   },
-    // });
-    
-    // console.log(`Cache health esponse status: ${response.status}`);
-    // cacheAvailable = response.ok;
-    // return cacheAvailable;
-    return typeof window !== 'undefined' && window.localStorage !== undefined;
-  } catch (error) {
-    // console.error('Error checking cache availability:', error);
-    // cacheAvailable = false;
-    return false;
-  }
-};
-
-export const getCachedData = async (key: string/*, token: string*/, password: string): Promise< any> => {
-  if (!checkCacheAvailability/*!cacheAvailable*/) {
-    console.log('Cache API is not available: skipping cache retrieval');
-    return null;
-  }
-  
-  try {
-  //   console.log(`Requesting cached data for key: ${key}`);
-  //   console.log(`Using token: ${token}`);
-
-  //   const response = await fetch(`${API_BASE_URL}/api/cache/${key}`, {
-  //     method: 'GET',
-  //     headers: {
-  //       'Authorization': `Bearer ${token}`,
-  //       'Content-Type': 'application/json',
-  //     },
-  //   });
-
-  //   console.log(`Response status: ${response.status}`);
-
-  //   if (response.status === 404) {
-  //     console.log('No cached data found (404)');
-  //     return null;
-  //   }
-
-  //   if (response.status === 403) {
-  //     // Token invalide ou expiré
-  //     console.log('Forbidden access: Token might be invalid or expired');
-  //     throw new Error('FORBIDDEN');
-  //   }
-
-  //   if (!response.ok) {
-  //     cacheAvailable = false;
-  //     return null;
-  //   }
-
-  //   const data: CachedData = await response.json();
-  //   console.log('Cached data retrieved successfully:', data);
-
-    const stored = localStorage.getItem(key);
-    if (!stored) {
-      return null;
-    }
-    
-    const data = JSON.parse(stored);
-    console.log('Cached data retrieved successfully:', data);
-
-    if (data.expires && data.expires < Date.now()) {
-      console.log('Cached data expired');
-      localStorage.removeItem(key);
-      return null;
-    }
-
-    // Déchiffrer les données
-    try {
-      const salt = CryptoJS.enc.Hex.parse(data.iv);
-      const derivedKey = deriveKeyFromPassword(password, salt.toString());
-      const decrypted = CryptoJS.AES.decrypt(data.encrypted, derivedKey, {
-        iv: salt,
-        mode: CryptoJS.mode.CBC,
-        padding: CryptoJS.pad.Pkcs7
-      });
-
-      const decryptedData = decrypted.toString(CryptoJS.enc.Utf8);
-      // console.log('Decrypted data after toString:', decryptedData);
-
-      if(!decryptedData) {
-        console.error('Failed to decrypt cached data - possibly invalid password');
-        return null;
-      }
-      return JSON.parse(decryptedData);
-    } catch (decryptError) {
-      console.error('Decryption error:', decryptError);
-      throw new Error('Failed to decrypt cached data');
-    }
-  } catch (error) {
-    console.error('Error getting cached data:', error);
-    if (error instanceof Error && error.message === 'FORBIDDEN') {
-      throw error; // Propager l'erreur d'authentification
-    }
-
-    // cacheAvailable = false;
-    return null;
-  }
-};
-
-export const setCachedData = async (key: string, data: any, ttl: number, /*, token: string,*/ password: string): Promise<void> => {
-  if (/*!cacheAvailable*/ !checkCacheAvailability) {
-    console.log('Cache API is not available: skipping cache storage');
-    return;
-  }
-  
-  try {
-    console.log(`Setting cached data for key: ${key}`);
-    console.log('Data to cache:', data);
-    console.log('Password available:', !!password);
-
-    if (!password) {
-      throw new Error('Encryption password is required');
-    }
-
-    // Chiffrer les données avant envoi
-    const salt = CryptoJS.lib.WordArray.random(128/8);
-    const derivedKey = deriveKeyFromPassword(password, salt.toString());
-    // const derivedKey = CryptoJS.PBKDF2(password, salt, ENCRYPTION_CONFIG);
-    // const encrypted = CryptoJS.AES.encrypt(JSON.stringify(data), derivedKey).toString();
-    const encrypted = CryptoJS.AES.encrypt(JSON.stringify(data), derivedKey, {
-      iv: salt,
-      mode: CryptoJS.mode.CBC,
-      padding: CryptoJS.pad.Pkcs7
-    }).toString();
-
-    const expires = Date.now() + ttl;
-
-    // const response = await fetch(`${API_BASE_URL}/api/cache/${key}`, {
-    //   method: 'POST',
-    //   headers: {
-    //     'Authorization': `Bearer ${token}`,
-    //     'Content-Type': 'application/json',
-    //   },
-    //   body: JSON.stringify({ 
-    //     data: {
-    //       encrypted,
-    //       iv: salt.toString(CryptoJS.enc.Hex),
-    //       authTag: '' // Pour compatibilité avec le backend existant
-    //     }, 
-    //     ttl 
-    //   }),
-    // });
-
-  //   if (response.status === 403) {
-  //     // Token invalide ou expiré
-  //     throw new Error('FORBIDDEN');
-  //   }
-
-  //   if (!response.ok) {
-  //     // const errorText = await response.text();
-  //     // console.error(`Cache API error: ${response.status} - ${errorText}`);
-  //     // throw new Error(`Failed to store cached data: ${response.statusText}`);
-  //     cacheAvailable = false;
-  //   }
-
-  const cacheData: CachedData = {
-    encrypted,
-    iv: salt.toString(CryptoJS.enc.Hex),
-    expires,
-  };
-
-  localStorage.setItem(key, JSON.stringify(cacheData));
-  } catch (error) {
-  //   // if (error instanceof Error && error.message === 'FORBIDDEN') {
-  //   //   throw error; // Propager l'erreur d'authentification
-  //   // }
-  //   // console.error('Error setting cached data:', error);
-  //   // throw new Error('Failed to store cached data');
-  //   cacheAvailable = false;
-  console.error('Error setting cached data:', error);
-  }
-};
-
-export const deleteCachedData = async (key: string/*, token: string*/): Promise<void> => {
-  // try {
-  //   const response = await fetch(`${API_BASE_URL}/api/cache/${key}`, {
-  //     method: 'DELETE',
-  //     headers: {
-  //       'Authorization': `Bearer ${token}`,
-  //     },
-  //   });
-
-  //   if (response.status === 403) {
-  //     // Token invalide ou expiré
-  //     throw new Error('FORBIDDEN');
-  //   }
-
-  //   if (!response.ok) {
-  //     throw new Error(`Failed to delete cached data: ${response.statusText}`);
-  //   }
-  // } catch (error) {
-  //   if (error instanceof Error && error.message === 'FORBIDDEN') {
-  //     throw error; // Propager l'erreur d'authentification
-  //   }
-  //   console.error('Error deleting cached data:', error);
-  //   throw new Error('Failed to delete cached data');
-  // }
-
-  if (checkCacheAvailability()) {
+    const stored: StoredCache = JSON.parse(raw);
+    if (stored.expires < Date.now()) throw new Error('expired');
+    const decrypted = CryptoJS.AES.decrypt(
+      stored.encrypted,
+      deriveKey(password, CryptoJS.enc.Hex.parse(stored.salt)),
+      { iv: CryptoJS.enc.Hex.parse(stored.iv) },
+    ).toString(CryptoJS.enc.Utf8);
+    if (!decrypted) throw new Error('undecryptable');
+    return JSON.parse(decrypted) as T;
+  } catch {
     localStorage.removeItem(key);
+    return null;
   }
 };
 
-export const clearAllCache = async (/*token: string*/): Promise<void> => {
-  // try {
-  //   const response = await fetch(`${API_BASE_URL}/api/cache`, {
-  //     method: 'DELETE',
-  //     headers: {
-  //       'Authorization': `Bearer ${token}`,
-  //     },
-  //   });
+/**
+ * Chiffre et enregistre une entrée du cache pour `ttl` millisecondes. Un sel et un vecteur
+ * d'initialisation neufs à chaque écriture.
+ */
+export const setCachedData = (key: string, data: unknown, ttl: number, password: string): void => {
+  if (!storageAvailable()) return;
+  const salt = CryptoJS.lib.WordArray.random(16);
+  const iv = CryptoJS.lib.WordArray.random(16);
+  const encrypted = CryptoJS.AES.encrypt(JSON.stringify(data), deriveKey(password, salt), { iv }).toString();
+  const stored: StoredCache = {
+    encrypted,
+    salt: salt.toString(CryptoJS.enc.Hex),
+    iv: iv.toString(CryptoJS.enc.Hex),
+    expires: Date.now() + ttl,
+  };
+  localStorage.setItem(key, JSON.stringify(stored));
+};
 
-  //   if (response.status === 403) {
-  //     // Token invalide ou expiré
-  //     throw new Error('FORBIDDEN');
-  //   }
-
-  //   if (!response.ok) {
-  //     throw new Error(`Failed to clear cache: ${response.statusText}`);
-  //   }
-  // } catch (error) {
-  //   if (error instanceof Error && error.message === 'FORBIDDEN') {
-  //     throw error; // Propager l'erreur d'authentification
-  //   }
-  //   console.error('Error clearing cache:', error);
-  //   throw new Error('Failed to clear cache');
-  // }
-
-  if (checkCacheAvailability()) {
-    localStorage.clear();
-  }
+/** Supprime une entrée du cache. */
+export const deleteCachedData = (key: string): void => {
+  if (storageAvailable()) localStorage.removeItem(key);
 };

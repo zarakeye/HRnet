@@ -48,8 +48,7 @@ function DeleteEmployee({id, displayDeleteModal, setDisplayDeleteModal}: DeleteE
   const handleSubmit: FormProps<FieldType>['onFinish'] = (values) => {
     const employeeToDelete = employees.find((e) => e.id === employee?.id);
     const [year, month, dayPlusHour] = employee?.startDate?.split('-') || [];
-    const [day, hour] = dayPlusHour?.split('T') || [];
-    console.log(`day: ${day}, hour: ${hour}`); // day and hour are now strings (day and hour)
+    const [day] = dayPlusHour?.split('T') || [];
 
     if (values.delete !== `DELETE ${employeeToDelete?.id} ${day}/${month}/${year}`) {
       setBadInput(true);
@@ -124,9 +123,7 @@ function DeleteEmployee({id, displayDeleteModal, setDisplayDeleteModal}: DeleteE
               onChange={() => setBadInput(false)}
               onBlur={(e) => {
                 const [year, month, dayPlusHour] = employee?.startDate?.split('-') || [];
-                const [day, hour] = dayPlusHour?.split('T') || [];
-                console.log(`day: ${day}, hour: ${hour}`);
-                console.log(`e.target.value: ${e.target.value.trim()}`);
+                const [day] = dayPlusHour?.split('T') || [];
                 if (e.target.value.trim() !== '' && e.target.value.trim() !== `DELETE ${employee?.id} ${day}/${month}/${year}`) {
                   setBadInput(true);
                 }

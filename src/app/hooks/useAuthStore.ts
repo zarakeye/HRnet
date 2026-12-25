@@ -1,15 +1,19 @@
 import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import { login, verifyToken } from '../api/auth.api';
+import { deleteCachedData } from '../api/cache.api';
+
+/** Clé du cache local des employés (voir useEmployeeStore). */
+export const EMPLOYEES_CACHE_KEY = 'employees';
 
 interface AuthState {
   token: string | null;
   isAuthenticated: boolean;
   error: string | null;
   isInitialized: boolean;
+  /** Mot de passe de l'application, gardé EN MÉMOIRE seulement : il chiffre le cache local. */
   encryptionPassword: string | null;
   login: (password: string) => Promise<boolean>;
-  setEncryptionPassword: (password: string) => void;
   logout: () => void;
   initialize: () => void;
 }
@@ -25,7 +29,8 @@ export const useAuthStore = create<AuthState>()(
       /**
        * Logs in the user using the provided password.
        * If the login is successful, sets the `token`, `isAuthenticated` and `encryptionPassword` states.
-       * Saves the token and encryption password to local storage.
+       * Only the token is saved to local storage: the password stays in memory, so the encrypted
+       * cache cannot be read by anyone who reads the local storage.
        * Returns a boolean indicating whether the login was successful or not.
        * @param {string} password The password to use for logging in.
        * @returns {Promise<boolean>} A promise resolving to a boolean indicating whether the login was successful or not.
@@ -35,7 +40,6 @@ export const useAuthStore = create<AuthState>()(
           const { token } = await login(password);
           set({ token, isAuthenticated: true, error: null, encryptionPassword: password });
           localStorage.setItem('authToken', token);
-          localStorage.setItem('encryptionPassword', password);
           return true;
         } catch (error: any) {
           set({ error: error?.message, isAuthenticated: false });
@@ -44,42 +48,31 @@ export const useAuthStore = create<AuthState>()(
       },
 
       /**
-       * Sets the encryption password used for encrypting and decrypting the employee data.
-       * Saves the encryption password to local storage.
-       * @param {string} password The new encryption password to set.
-       */
-      setEncryptionPassword: (password: string) => {
-        set({ encryptionPassword: password });
-        localStorage.setItem('encryptionPassword', password);
-      },
-
-      /**
-       * Logs the user out by removing the authentication token and encryption password from local storage.
+       * Logs the user out: forgets the token and the password, and deletes the encrypted cache.
        */
       logout: () => {
-        set({ token: null, isAuthenticated: false });
+        set({ token: null, isAuthenticated: false, encryptionPassword: null });
         localStorage.removeItem('authToken');
-        localStorage.removeItem('encryptionPassword');
+        deleteCachedData(EMPLOYEES_CACHE_KEY);
       },
 
       /**
-       * Initializes the authentication state by checking if a valid token and encryption password are saved in local storage.
-       * If a valid token is found, it sets the `token`, `isAuthenticated` and `encryptionPassword` states.
-       * If an invalid token is found, it removes the token and encryption password from local storage and sets the `token` and `isAuthenticated` states to `null` and `false` respectively.
-       * If no token is found, it sets the `isInitialized` state to `true`.
+       * Initializes the authentication state from the token saved in local storage.
+       * A valid token keeps the user logged in (without the password: the encrypted cache stays
+       * unreadable until the next login, and the employees come from the API). An invalid token is
+       * removed.
        */
       initialize: async () => {
+        // Les anciennes versions enregistraient le mot de passe en clair : on l'efface.
+        localStorage.removeItem('encryptionPassword');
         const token = localStorage.getItem('authToken');
-        const encryptionPassword  = localStorage.getItem('encryptionPassword');
 
         if (token) {
           try {
             await verifyToken(token);
-            set({ token, isAuthenticated: true, isInitialized: true, encryptionPassword });
-          } catch (error) {
-            // Token invalide, le supprimer
+            set({ token, isAuthenticated: true, isInitialized: true });
+          } catch {
             localStorage.removeItem('authToken');
-            localStorage.removeItem('encryptionPassword');
             set({ token: null, isAuthenticated: false, isInitialized: true, encryptionPassword: null });
           }
         } else {
@@ -89,7 +82,10 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'AuthStore',
-      version: 1
+      version: 1,
+      // Les outils de développement de Zustand n'existent qu'en développement : en production, l'état
+      // (jeton, mot de passe en mémoire) ne doit pas être exposé à une extension du navigateur.
+      enabled: import.meta.env.DEV
     }
   )
 );

@@ -2,10 +2,13 @@ import { create } from 'zustand';
 import { devtools } from 'zustand/middleware';
 import type { Employee } from '../../common/types';
 import { getEmployees, updateEmployee, deleteEmployee, createEmployee, getLastUpdateTimestamp } from '../api/employee.api';
-import { getCachedData, setCachedData, checkCacheAvailability } from '../api/cache.api';
-import { useAuthStore } from './useAuthStore';
+import { getCachedData, setCachedData, deleteCachedData } from '../api/cache.api';
+import { useAuthStore, EMPLOYEES_CACHE_KEY } from './useAuthStore';
 
-const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
+const CACHE_TTL = 24 * 60 * 60 * 1000; // 24 heures, en millisecondes
+
+/** Contenu du cache local des employés. */
+type EmployeesCache = { employees: Employee[]; lastUpdated: number };
 
 export type EmployeesState = {
   employees: Employee[];
@@ -18,13 +21,33 @@ export type EmployeesState = {
   fetchEmployees: () => Promise<void>;
   checkForUpdate: () => Promise<void>;
   acknowledgeUpdate: () => void;
-  clearError: () => void;
   addEmployee: (employee: Omit<Employee, 'id'>) => Promise<void>;
   updateEmployee: (employee: Employee) => Promise<void>;
   removeEmployee: (id: string) => Promise<void>;
-  clearCache: () => void;
 };
 
+/**
+ * Met le cache local à jour avec la liste actuelle. Sans mot de passe en mémoire (page rechargée
+ * depuis la dernière connexion), le cache ne peut pas être chiffré : on le supprime plutôt que de
+ * laisser une copie périmée.
+ */
+const saveCache = (employees: Employee[]): void => {
+  const { encryptionPassword } = useAuthStore.getState();
+  if (encryptionPassword) {
+    setCachedData(EMPLOYEES_CACHE_KEY, { employees, lastUpdated: Date.now() }, CACHE_TTL, encryptionPassword);
+  } else {
+    deleteCachedData(EMPLOYEES_CACHE_KEY);
+  }
+};
+
+const errorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error ? error.message : fallback;
+
+/*
+ * Les appels à l'API passent par employee.api : une réponse 401 ou 403 y déconnecte déjà
+ * l'utilisateur (la page d'accueil redemande alors le mot de passe). Ici, une erreur ne fait que
+ * renseigner `error`.
+ */
 const useEmployeeStore = create<EmployeesState>()(
   devtools(
     (set, get) => ({
@@ -34,347 +57,138 @@ const useEmployeeStore = create<EmployeesState>()(
       error: null,
       lastUpdate: null,
       isUpdateAvailable: false,
+
       /**
-       * Loads the employees from the cache or the API.
-       * If the token is invalid, logs the user out and throws an error.
-       * If the cache is available and the encryption password is valid, it
-       * fetches the employees from the cache and sets the `lastUpdate` state.
-       * If the cache is unavailable, it fetches fresh employees from the API.
-       * If an error occurs while loading the employees, it sets an error state
-       * and logs an error to the console.
+       * Charge les employés : depuis le cache local s'il est lisible (mot de passe en mémoire),
+       * puis vérifie auprès de l'API s'il y a plus récent ; sinon directement depuis l'API.
        */
       loadEmployees: async (): Promise<void> => {
-        const { /*token,*/ encryptionPassword } = useAuthStore.getState();
-        
-        // if (!token) {
-        //   set({ error: 'Authentication required', loading: false });
-        //   return;
-        // }
-
+        const { encryptionPassword } = useAuthStore.getState();
         set({ loading: true, error: null });
 
-        try {
-          // Vérifier la disponibilité du cache
-          const cacheAvailable = checkCacheAvailability(/*token*/);
-          console.log(`In loadEmployees: cacheAvailable = ${cacheAvailable} `)
-          
-          if (cacheAvailable && encryptionPassword) {
-            try {
-              const cachedData = await getCachedData('employees', /*token*/ encryptionPassword);
-
-              if (cachedData && cachedData.employees) {
-                console.log(`In loadEmployees, from cahe: ${cachedData.employees.length} employees found`);
-                set({
-                  employees: cachedData.employees,
-                  lastUpdate: cachedData.lastUpdated,
-                  loading: false
-                });
-                
-                get().checkForUpdate();
-                return;
-              }
-            } catch (error: any) {
-              console.log('Cache unavailable, fetching fresh data', error);
-            }
-          }
-          
-          await get().fetchEmployees();
-        } catch (error: any) {
-          console.error('Error in loadEmployees:', error);
-          set({ error: error.message, loading: false });
-        }
-      },
-      /**
-       * Fetches fresh employees from the API.
-       * If the token is invalid, logs the user out and throws an error.
-       * If the fetch is successful, updates the cache.
-       * If the fetch fails, sets an error state and throws an error.
-       * @throws Error If the token is invalid or the fetch fails.
-       */
-      fetchEmployees: async (): Promise<void> => {
-        const {token, encryptionPassword } = useAuthStore.getState();
-
-        if (!token/* || !encryptionPassword */) {
-          set({
-            error: 'Authentification required',
-            fetching: false,
-          })
+        const cached = encryptionPassword
+          ? getCachedData<EmployeesCache>(EMPLOYEES_CACHE_KEY, encryptionPassword)
+          : null;
+        if (cached) {
+          set({ employees: cached.employees, lastUpdate: cached.lastUpdated, loading: false });
+          get().checkForUpdate();
           return;
         }
 
-        set({
-          fetching: true,
-          error: null,
-        }, false, 'fetchEmployees/start');
+        await get().fetchEmployees();
+        set({ loading: false });
+      },
 
+      /**
+       * Recharge la liste depuis l'API, puis met le cache à jour.
+       */
+      fetchEmployees: async (): Promise<void> => {
+        if (!useAuthStore.getState().token) {
+          set({ error: 'Authentication required', fetching: false });
+          return;
+        }
+
+        set({ fetching: true, error: null }, false, 'fetchEmployees/start');
         try {
-          console.log('Fetching fresh employees from API');
           const freshEmployees = await getEmployees();
-          console.log('Fresh employees received:', freshEmployees.length);
-
-          // Vérifier que les données sont valides avant de les stocker
           if (!Array.isArray(freshEmployees)) {
             throw new Error('Invalid data received from server');
           }
-
           set({
             employees: freshEmployees,
             fetching: false,
             lastUpdate: Date.now(),
             isUpdateAvailable: false,
-            error: null,
-            loading: false
           }, false, 'fetchEmployees/success');
-
-          if (freshEmployees.length > 0 && encryptionPassword) {
-            // Mettre à jour le cache
-            try {
-              console.log('Updating cache with fresh data');
-              await setCachedData(
-                'employees', 
-                { employees: freshEmployees, lastUpdated: Date.now() },
-                CACHE_TTL,
-                // token,
-                encryptionPassword
-              );
-              console.log('Cache updated successfully');
-            } catch (cacheError) {
-              console.error('Error updating cache:', cacheError);
-              // Ne pas propager l'erreur car les données fraîches ont été récupérées avec succès
-            }
-          } else {
-            console.log('No data to cache - Employees array is empty');
-          }
-        } catch (error: any) {
-          if (error.message === 'FORBIDDEN') {
-            // Token invalide, déconnecter l'utilisateur
-            useAuthStore.getState().logout();
-            set({ error: 'Session expired, please login again', fetching: false });
-            return;
-          }
-
-          set({
-            error: error.message || 'Error fetching employees',
-            fetching: false
-          }, false, 'fetchEmployees/error');
+          saveCache(freshEmployees);
+        } catch (error) {
+          set({ error: errorMessage(error, 'Error fetching employees'), fetching: false }, false, 'fetchEmployees/error');
         }
       },
+
       /**
-       * Checks if an update is available by comparing the last update timestamp
-       * stored in the cache with the latest timestamp from the API.
-       * If the latest timestamp is greater than the last update timestamp, it
-       * sets the `isUpdateAvailable` state to `true`.
-       * If the token is invalid or the last update timestamp is null, it returns
-       * immediately without doing anything.
-       * If an error occurs while checking for updates, it sets the `isUpdateAvailable`
-       * state to `false` and logs an error to the console.
+       * Compare la date de dernière modification connue de l'API à celle de la liste affichée :
+       * si l'API a plus récent, signale qu'une mise à jour est disponible.
        */
       checkForUpdate: async (): Promise<void> => {
         const { lastUpdate } = get();
-        const { token } = useAuthStore.getState();
-
-        console.log('Checking for updates: ', { lastUpdate, hasToken: !!token });
-
-        if (!token || lastUpdate === null) {
-          console.log('No token or last update timestamp found, skipping update check');
-          return;
-        }
+        if (!useAuthStore.getState().token || lastUpdate === null) return;
 
         try {
-          // Cette fonction devrait être implémentée dans votre API
-          // Elle doit retourner le timestamp de la dernière modification
-          const freshLastUpdatesTimestamp = await getLastUpdateTimestamp();
-
-          console.log('Update check results: ', {
-            freshTimestamp: freshLastUpdatesTimestamp,
-            currentTimestamp: lastUpdate,
-            needsUpdate: freshLastUpdatesTimestamp > lastUpdate
-          })
-
-          if (freshLastUpdatesTimestamp > lastUpdate) {
-            console.log('Update available');
-            set({ isUpdateAvailable: true }, false, 'checkForUpdates/updateAvailable');
-          } else {
-            console.log('No update available');
-            set({ isUpdateAvailable: false }, false, 'checkForUpdates/noUpdateAvailable');
-          }
-        } catch (error: any) {
-          console.error('Error checking for updates:', error);
-          if (error.message === 'FORBIDDEN' || error.message.includes('401')) {
-            // Token invalide, déconnecter l'utilisateur
-            useAuthStore.getState().logout();
-            set({ error: 'Session expired, please login again', fetching: false });
-            return;
-          }
-          console.error('Error checking for updates:', error);
-          set({ isUpdateAvailable: false }, false, 'checkForUpdates/error');
+          const latest = await getLastUpdateTimestamp();
+          set({ isUpdateAvailable: latest > lastUpdate }, false, 'checkForUpdate');
+        } catch {
+          set({ isUpdateAvailable: false }, false, 'checkForUpdate/error');
         }
       },
+
       /**
-       * Acknowledge that an update is available.
-       * This will reset the `isUpdateAvailable` state to `false`.
+       * Prend acte de la mise à jour signalée.
        */
       acknowledgeUpdate: () => {
         set({ isUpdateAvailable: false }, false, 'acknowledgeUpdate');
       },
-      clearError: () => {
-        set({ error: null }, false, 'clearError');
-      },
+
+      /**
+       * Crée un employé, l'ajoute à la liste et met le cache à jour.
+       */
       addEmployee: async (employee: Omit<Employee, 'id'>): Promise<void> => {
-        const { token, encryptionPassword} = useAuthStore.getState();
-        console.log(`Token: ${token}, Password: ${encryptionPassword}`);
-
-        if (!token || !encryptionPassword) {
-          set({ error: 'Authentication required', loading: false });
-          throw new Error('Authentication required');
-        }
-
         set({ loading: true, error: null }, false, 'addEmployee/start');
-
         try {
           const newEmployee = await createEmployee(employee);
-          console.log('newEmployee: ', newEmployee);
           set((state) => ({
             employees: [...state.employees, newEmployee],
             loading: false,
             lastUpdate: Date.now(),
           }), false, 'addEmployee/success');
-
-          try {
-            await setCachedData(
-              'employees',
-              { employees: get().employees, lastUpdated: Date.now() },
-              CACHE_TTL,
-              // token,
-              encryptionPassword
-            );
-          } catch (cacheError) {
-            console.error('Error updating cache:', cacheError);
-          }
-        } catch (error: any) {
-          console.error('Error adding employee:', error);
-          set({
-            error: error.message,
-            loading: false
-          }, false, 'addEmployee/error');
+          saveCache(get().employees);
+        } catch (error) {
+          set({ error: errorMessage(error, 'Error adding employee'), loading: false }, false, 'addEmployee/error');
           throw error;
         }
       },
+
       /**
-       * Updates an employee in the store.
-       * If the token is invalid, logs the user out and throws an error.
-       * If the update is successful, updates the cache.
-       * If the update fails, sets an error state and throws an error.
-       * @param employee The employee to update.
-       * @throws Error If the token is invalid or the update fails.
+       * Modifie un employé, remplace sa fiche dans la liste et met le cache à jour.
        */
-      updateEmployee: async (employee: Employee) => {
-        const { token, encryptionPassword} = useAuthStore.getState();
-
-        if (!token || !encryptionPassword) {
-          set({ error: 'Authentication required', loading: false });
-          throw new Error('Authentication required');
-        }
-
+      updateEmployee: async (employee: Employee): Promise<void> => {
         set({ loading: true, error: null }, false, 'updateEmployee/start');
-
         try {
           const updatedEmployee = await updateEmployee(employee);
           set((state) => ({
-            employees: state.employees.map(e => 
-              e.id === employee.id ? updatedEmployee : e
-            ),
+            employees: state.employees.map((e) => (e.id === employee.id ? updatedEmployee : e)),
             loading: false,
             lastUpdate: Date.now(),
           }), false, 'updateEmployee/success');
-
-          // Update cache
-          await setCachedData(
-            'employees',
-            { employees: get().employees, lastUpdated: Date.now() },
-            CACHE_TTL,
-            // token,
-            encryptionPassword
-          );
-        } catch (error: any) {
-          if (error.message === 'FORBIDDEN') {
-            // Token invalide, déconnecter l'utilisateur
-            useAuthStore.getState().logout();
-            set({ error: 'Session expired, please login again', loading: false });
-            return;
-          }
-
-          set({
-            error: error.message || 'Error updating employee',
-            loading: false
-          }, false, 'updateEmployee/error');
+          saveCache(get().employees);
+        } catch (error) {
+          set({ error: errorMessage(error, 'Error updating employee'), loading: false }, false, 'updateEmployee/error');
           throw error;
         }
       },
+
       /**
-       * Removes an employee from the store.
-       * If the token is invalid, logs the user out and throws an error.
-       * If the deletion is successful, updates the cache.
-       * If the deletion fails, sets an error state and throws an error.
-       * @param id The id of the employee to remove.
-       * @throws Error If the token is invalid or the deletion fails.
+       * Supprime un employé, le retire de la liste et met le cache à jour.
        */
       removeEmployee: async (id: string): Promise<void> => {
-        const { token, encryptionPassword } = useAuthStore.getState();
-        if (!token || !encryptionPassword) {
-          set({ error: 'Authentication required', loading: false });
-          throw new Error('Authentication required');
-        }
-
         set({ loading: true, error: null }, false, 'removeEmployee/start');
-
         try {
           await deleteEmployee(id);
           set((state) => ({
-            employees: state.employees.filter(e => e.id !== id),
+            employees: state.employees.filter((e) => e.id !== id),
             loading: false,
             lastUpdate: Date.now(),
           }), false, 'removeEmployee/success');
-
-          // Update cache
-          await setCachedData(
-            'employees',
-            { employees: get().employees, lastUpdated: Date.now() },
-            CACHE_TTL,
-            // token,
-            encryptionPassword
-          );
-        } catch (error: any) {
-          if (error.message === 'FORBIDDEN') {
-            // Token invalide, déconnecter l'utilisateur
-            useAuthStore.getState().logout();
-            set({ error: 'Session expired, please login again', loading: false });
-            return;
-          }
-
-          set({
-            error: error?.message || 'Error removing employee',
-            loading: false
-          }, false, 'removeEmployee/error');
+          saveCache(get().employees);
+        } catch (error) {
+          set({ error: errorMessage(error, 'Error removing employee'), loading: false }, false, 'removeEmployee/error');
           throw error;
         }
       },
-
-      /**
-       * Clears the EmployeeStore state, removing all employees and resetting
-       * the lastUpdate and isUpdateAvailable flags.
-       */
-      clearCache: (): void => {
-        set({
-          employees: [],
-          lastUpdate: null,
-          isUpdateAvailable: false
-        }, false, 'clearCache');
-      }
     }),
     {
       name: 'EmployeeStore',
-      enabled: true
+      enabled: import.meta.env.DEV,
     }
   )
 );

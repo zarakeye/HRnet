@@ -29,7 +29,6 @@ function Home(): JSX.Element {
     } = useEmployeeStore();
 
   const { isAuthenticated, login, error: authError } = useAuthStore();
-  // const [showRefrechDialog, setShowRefreshDialog] = useState<boolean>(false);
   const [applyUpdates, setApplyUpdates] = useState<boolean>(false);
   const [showPasswordModal, setShowPasswordModal] = useState<boolean>(false);
   const [updatesApplied, setUpdatesApplied] = useState<boolean>(false);
@@ -40,7 +39,7 @@ function Home(): JSX.Element {
     } else {
       setShowPasswordModal(true);
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadEmployees]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -50,11 +49,10 @@ function Home(): JSX.Element {
         clearInterval(intervalId);
       }
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, checkForUpdate]);
 
   useEffect(() => {
     if (isUpdateAvailable) {
-      // setShowRefreshDialog(true);
       setApplyUpdates(false);
       setUpdatesApplied(false);
     }
@@ -63,11 +61,10 @@ function Home(): JSX.Element {
   useEffect(() => {
     if (applyUpdates) {
       fetchEmployees();
-      // setShowRefreshDialog(false);
       setApplyUpdates(false);
       setUpdatesApplied(true);
     }
-  }, [applyUpdates]);
+  }, [applyUpdates, fetchEmployees]);
 
   /**
    * Handles the submission of the password in the password modal.

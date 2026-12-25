@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// Schema 
+// Réponse de GET /api/employees/meta/last-update
 export const lastUpdateResponseSchema = z.object({
   success: z.boolean(),
   message: z.string().optional(),

@@ -27,16 +27,6 @@ export function checkEmptyFields(formData: Employee, ): Array<keyof Employee> {
  * @returns True if all required fields are filled, false otherwise.
  */
 export function isSubmittableFormData(formData: Omit<Employee, 'id' | 'lastModified'>): boolean {
-  // return formData.firstName.length > 0
-  //   && formData.lastName.length > 0
-  //   && formData.dateOfBirth.length > 0
-  //   && formData.startDate.length > 0
-  //   && formData.street.length > 0
-  //   && formData.city.length > 0
-  //   && formData.state.length > 0
-  //   && formData.zipCode.length > 0
-  //   && formData.department.length > 0
-
   // Vérifier que tous les champs requis sont remplis
   const requiredFields: Array<keyof Omit<Employee, 'id' | 'lastModified'>> = [
     'firstName', 'lastName', 'dateOfBirth', 'startDate', 

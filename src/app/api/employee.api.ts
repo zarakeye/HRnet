@@ -1,5 +1,6 @@
 import type { Employee } from "../../common/types";
 import { useAuthStore } from "../../app/hooks/useAuthStore";
+import { lastUpdateResponseSchema } from "../../schemas/meta.schema";
 
 const API_URL =
   import.meta.env.MODE === "development"
@@ -83,9 +84,10 @@ export const deleteEmployee = async (id: string): Promise<void> => {
  */
 export const getLastUpdateTimestamp = async (): Promise<number> => {
   const response = await employeeFetch("/meta/last-update");
-  const data = await response.json();
-  if (!data.success || !data.timestampUnix) {
-    throw new Error(data.message || "Invalid response format");
+  // Réponse validée par Zod : une forme inattendue lève une erreur explicite.
+  const data = lastUpdateResponseSchema.parse(await response.json());
+  if (!data.success) {
+    throw new Error(data.message || "Last update unavailable");
   }
   return data.timestampUnix;
 };

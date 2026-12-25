@@ -6,14 +6,7 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   optimizeDeps: {
-    include: ['dayjs, crypto-js']
-  },
-  css: {
-    preprocessorOptions: {
-      less: {
-        javascriptEnabled: true,
-      }
-    }
+    include: ['dayjs', 'crypto-js']
   },
   server: {
     watch: {

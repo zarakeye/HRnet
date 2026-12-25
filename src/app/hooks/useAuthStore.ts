@@ -41,8 +41,8 @@ export const useAuthStore = create<AuthState>()(
           set({ token, isAuthenticated: true, error: null, encryptionPassword: password });
           localStorage.setItem('authToken', token);
           return true;
-        } catch (error: any) {
-          set({ error: error?.message, isAuthenticated: false });
+        } catch (error) {
+          set({ error: error instanceof Error ? error.message : 'Login failed', isAuthenticated: false });
           return false;
         }
       },

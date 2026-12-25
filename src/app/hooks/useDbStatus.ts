@@ -51,7 +51,7 @@ export function useDbStatus() {
           setIsDbWaking(false);
           setLastActive(new Date());
         }
-      } catch (error) {
+      } catch {
         setIsDbWaking(true);
         // Vérification supplémentaire pour confirmer
         setTimeout(checkDbStatus, 2000);

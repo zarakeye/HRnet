@@ -1,4 +1,5 @@
 @import 'tailwindcss';
+@source '../node_modules/react-ts-tab-lib/dist';
 
 :root {
   --font-family: Inter, system-ui, Avenir, Helvetica, Arial, "League Spartan", "Varela Round", sans-serif;

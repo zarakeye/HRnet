@@ -11,7 +11,7 @@ nuit : vous pouvez tout essayer.
 
 Pendant ma formation de développeur front-end, ce projet consistait à **migrer vers React une
 application écrite en jQuery**, et à remplacer l'un de ses plugins jQuery par un composant React
-publié sur npm. Ce composant, c'est [react-ts-tab-lib](https://github.com/zarakeye/react-ts-tab-lib),
+publié sur npm. Ce composant, c'est [@zarakeye/react-table](https://github.com/zarakeye/react-table),
 la table de la liste des employés : tri par colonne, recherche, pagination.
 
 J'ai ensuite fait évoluer le projet en application complète : une API que j'ai écrite moi-même
@@ -26,7 +26,7 @@ PostgreSQL), une authentification par jeton et un cache local chiffré.
 | Style et composants | Tailwind CSS, Ant Design |
 | Routage | React Router 7 |
 | État | Zustand |
-| Table des employés | react-ts-tab-lib (ma bibliothèque) |
+| Table des employés | @zarakeye/react-table (ma bibliothèque) |
 | Validation | Zod (réponses de l'API) |
 | Chiffrement du cache | crypto-js : AES-256, clé dérivée par PBKDF2 |
 | Mise en ligne | construction dans un conteneur Node, fichiers servis par Caddy sur mon serveur |

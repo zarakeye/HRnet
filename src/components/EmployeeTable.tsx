@@ -1,7 +1,7 @@
 import { memo, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Column } from 'react-ts-tab-lib';
-import { Table } from 'react-ts-tab-lib';
+import type { Column } from '@zarakeye/react-table';
+import { Table } from '@zarakeye/react-table';
 import { Employee } from '../common/types';
 
 const EmployeeTable = memo(({ employees }: { employees: Employee[] }) => {
